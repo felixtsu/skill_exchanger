@@ -20,6 +20,7 @@ Core backend rule: clients do not decide money or trust state.
 - Order status transitions are enforced by triggers.
 - `is_verified` cannot be self-updated by authenticated users.
 - `payouts` are generated when an order reaches `completed`; production should upgrade this into seller balances plus withdrawals.
+- Seller withdrawals use Stripe Connect onboarding plus a server-side transfer from platform balance to the seller connected account.
 - Seed profiles use stable demo UUIDs and do not require matching Auth users.
 
 ## Supabase Setup
@@ -29,7 +30,15 @@ Run the SQL files in this order:
 1. `supabase/migrations/001_init_schema.sql`
 2. `supabase/migrations/002_triggers.sql`
 3. `supabase/migrations/003_storage.sql`
-4. `supabase/migrations/seed.sql`
+4. `supabase/migrations/004_demo_auth_accounts.sql`
+5. `supabase/migrations/005_fix_demo_host_auth.sql`
+6. `supabase/migrations/006_demo_dual_role_self_order.sql`
+7. `supabase/migrations/007_stripe_checkout.sql`
+8. `supabase/migrations/008_traditional_hk_demo_copy.sql`
+9. `supabase/migrations/009_traditional_hk_runtime_demo_copy.sql`
+10. `supabase/migrations/010_traditional_hk_demo_profile_names.sql`
+11. `supabase/migrations/011_stripe_connect_withdrawals.sql`
+12. `supabase/migrations/seed.sql`
 
 `seed.sql` uses fixed demo UUIDs so the marketplace can be populated before any real login users exist.
 
@@ -42,6 +51,23 @@ flutter run -d chrome \
   --dart-define=SUPABASE_URL=https://bhfdccabwajjontkrdsn.supabase.co \
   --dart-define=SUPABASE_ANON_KEY=your-anon-key
 ```
+
+Supabase Edge Functions also need server-side secrets:
+
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `SITE_URL`
+- `STRIPE_CONNECT_COUNTRY` (defaults to `HK`)
+
+Stripe-related functions:
+
+- `create-checkout-session`: buyer pays the platform.
+- `stripe-webhook`: marks orders paid and syncs Connect account state.
+- `setup-stripe-connect`: creates or refreshes seller onboarding.
+- `request-payout`: transfers completed-order seller earnings to Stripe.
 
 ## Run
 
@@ -84,12 +110,12 @@ Included:
 - Orders state machine
 - Reviews
 - Payout simulation
+- Stripe Connect seller onboarding and post-completion withdrawal transfer
 - Storage buckets for avatars and deliverables
 - RLS policies for participant-only order and payout access
 
 Not included:
 
-- Full Stripe Connect withdrawals and automated seller payout
 - Real KYC or professional license workflow
 - Refunds, disputes, invoices, or tax handling
 - Push notifications

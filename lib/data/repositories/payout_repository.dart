@@ -1,6 +1,75 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/payout.dart';
 
+class PayoutSummary {
+  final int availableCents;
+  final int paidOutCents;
+  final int heldCents;
+  final int pendingCount;
+
+  const PayoutSummary({
+    required this.availableCents,
+    required this.paidOutCents,
+    required this.heldCents,
+    required this.pendingCount,
+  });
+
+  factory PayoutSummary.fromJson(Map<String, dynamic> json) {
+    int asInt(Object? value) => value is int
+        ? value
+        : value is num
+        ? value.toInt()
+        : int.tryParse(value?.toString() ?? '') ?? 0;
+
+    return PayoutSummary(
+      availableCents: asInt(json['available_cents']),
+      paidOutCents: asInt(json['paid_out_cents']),
+      heldCents: asInt(json['held_cents']),
+      pendingCount: asInt(json['pending_count']),
+    );
+  }
+}
+
+class StripeConnectResult {
+  final String status;
+  final String? url;
+  final bool payoutsEnabled;
+
+  const StripeConnectResult({
+    required this.status,
+    this.url,
+    required this.payoutsEnabled,
+  });
+
+  factory StripeConnectResult.fromJson(Map<dynamic, dynamic> json) {
+    return StripeConnectResult(
+      status: json['status'] as String? ?? 'requires_onboarding',
+      url: json['url'] as String?,
+      payoutsEnabled: json['payouts_enabled'] as bool? ?? false,
+    );
+  }
+}
+
+class WithdrawalResult {
+  final int amountCents;
+  final int payoutCount;
+  final String? stripeTransferId;
+
+  const WithdrawalResult({
+    required this.amountCents,
+    required this.payoutCount,
+    this.stripeTransferId,
+  });
+
+  factory WithdrawalResult.fromJson(Map<dynamic, dynamic> json) {
+    return WithdrawalResult(
+      amountCents: json['amount_cents'] as int? ?? 0,
+      payoutCount: json['payout_count'] as int? ?? 0,
+      stripeTransferId: json['stripe_transfer_id'] as String?,
+    );
+  }
+}
+
 class PayoutRepository {
   final SupabaseClient _client;
 
@@ -51,6 +120,46 @@ class PayoutRepository {
     return total;
   }
 
+  /// Get seller balance buckets.
+  Future<PayoutSummary> getSummary(String hostId) async {
+    final res = await _client.rpc(
+      'seller_payout_summary',
+      params: {'p_host_id': hostId},
+    );
+    if (res is List && res.isNotEmpty) {
+      return PayoutSummary.fromJson(res.first as Map<String, dynamic>);
+    }
+    if (res is Map<String, dynamic>) {
+      return PayoutSummary.fromJson(res);
+    }
+    return const PayoutSummary(
+      availableCents: 0,
+      paidOutCents: 0,
+      heldCents: 0,
+      pendingCount: 0,
+    );
+  }
+
+  /// Create or refresh the seller's Stripe Connect onboarding link.
+  Future<StripeConnectResult> setupStripeConnect() async {
+    final res = await _client.functions.invoke('setup-stripe-connect');
+    final data = res.data;
+    if (data is! Map) {
+      throw Exception('Stripe Connect setup did not return JSON');
+    }
+    return StripeConnectResult.fromJson(data);
+  }
+
+  /// Transfer all available completed-order earnings to the seller.
+  Future<WithdrawalResult> requestWithdrawal() async {
+    final res = await _client.functions.invoke('request-payout');
+    final data = res.data;
+    if (data is! Map) {
+      throw Exception('Stripe payout request did not return JSON');
+    }
+    return WithdrawalResult.fromJson(data);
+  }
+
   Payout _payoutFromJson(Map<String, dynamic> json) {
     final order = json['orders'] as Map<String, dynamic>?;
     final listing = order?['listings'] as Map<String, dynamic>?;
@@ -61,10 +170,18 @@ class PayoutRepository {
       hostId: json['host_id'] as String,
       amountCents: json['amount_cents'] as int,
       platformFeeCents: json['platform_fee_cents'] as int,
+      currency: json['currency'] as String? ?? 'HKD',
       status: _parseStatus(json['status'] as String),
       releasedAt: json['released_at'] != null
           ? DateTime.parse(json['released_at'] as String)
           : null,
+      withdrawalRequestedAt: json['withdrawal_requested_at'] != null
+          ? DateTime.parse(json['withdrawal_requested_at'] as String)
+          : null,
+      stripeAccountId: json['stripe_account_id'] as String?,
+      stripeTransferId: json['stripe_transfer_id'] as String?,
+      stripeTransferStatus: json['stripe_transfer_status'] as String?,
+      failureReason: json['failure_reason'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
       listingTitle: listing?['title'] as String?,
     );

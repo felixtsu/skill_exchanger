@@ -9,10 +9,16 @@ type StripeCheckoutSession = {
   payment_status?: string | null;
 };
 
+type StripeAccount = {
+  id: string;
+  charges_enabled?: boolean;
+  payouts_enabled?: boolean;
+};
+
 type StripeEvent = {
   type: string;
   data: {
-    object: StripeCheckoutSession;
+    object: StripeCheckoutSession | StripeAccount;
   };
 };
 
@@ -88,15 +94,16 @@ Deno.serve(async (req) => {
   }
 
   const event = JSON.parse(body) as StripeEvent;
+  const supabase = createClient(supabaseUrl, serviceRoleKey);
+
   if (event.type === "checkout.session.completed") {
-    const session = event.data.object;
+    const session = event.data.object as StripeCheckoutSession;
     const orderId = session.metadata?.order_id ?? session.client_reference_id;
 
     if (!orderId) {
       return jsonResponse({ error: "Stripe session missing order id" }, 400);
     }
 
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
     const { error } = await supabase.rpc("stripe_mark_order_paid", {
       p_order_id: orderId,
       p_checkout_session_id: session.id,
@@ -107,6 +114,23 @@ Deno.serve(async (req) => {
 
     if (error) {
       return jsonResponse({ error: "Failed to mark order paid", detail: error.message }, 500);
+    }
+  }
+
+  if (event.type === "account.updated") {
+    const account = event.data.object as StripeAccount;
+    const payoutsEnabled = Boolean(account.payouts_enabled);
+    const { error } = await supabase
+      .from("profiles")
+      .update({
+        stripe_onboarding_status: payoutsEnabled ? "complete" : "pending",
+        stripe_charges_enabled: Boolean(account.charges_enabled),
+        stripe_payouts_enabled: payoutsEnabled,
+      })
+      .eq("stripe_account_id", account.id);
+
+    if (error) {
+      return jsonResponse({ error: "Failed to sync Stripe account", detail: error.message }, 500);
     }
   }
 

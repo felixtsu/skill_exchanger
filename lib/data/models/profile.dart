@@ -9,6 +9,10 @@ class Profile extends Equatable {
   final String? licenseNo;
   final String? licenseAuthority;
   final bool isVerified;
+  final String? stripeAccountId;
+  final String stripeOnboardingStatus;
+  final bool stripeChargesEnabled;
+  final bool stripePayoutsEnabled;
   final DateTime createdAt;
 
   const Profile({
@@ -20,6 +24,10 @@ class Profile extends Equatable {
     this.licenseNo,
     this.licenseAuthority,
     required this.isVerified,
+    this.stripeAccountId,
+    this.stripeOnboardingStatus = 'not_started',
+    this.stripeChargesEnabled = false,
+    this.stripePayoutsEnabled = false,
     required this.createdAt,
   });
 
@@ -36,6 +44,11 @@ class Profile extends Equatable {
       licenseNo: json['license_no'] as String?,
       licenseAuthority: json['license_authority'] as String?,
       isVerified: json['is_verified'] as bool? ?? false,
+      stripeAccountId: json['stripe_account_id'] as String?,
+      stripeOnboardingStatus:
+          json['stripe_onboarding_status'] as String? ?? 'not_started',
+      stripeChargesEnabled: json['stripe_charges_enabled'] as bool? ?? false,
+      stripePayoutsEnabled: json['stripe_payouts_enabled'] as bool? ?? false,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -50,6 +63,10 @@ class Profile extends Equatable {
       'license_no': licenseNo,
       'license_authority': licenseAuthority,
       'is_verified': isVerified,
+      'stripe_account_id': stripeAccountId,
+      'stripe_onboarding_status': stripeOnboardingStatus,
+      'stripe_charges_enabled': stripeChargesEnabled,
+      'stripe_payouts_enabled': stripePayoutsEnabled,
       'created_at': createdAt.toIso8601String(),
     };
   }
@@ -63,6 +80,10 @@ class Profile extends Equatable {
     String? licenseNo,
     String? licenseAuthority,
     bool? isVerified,
+    String? stripeAccountId,
+    String? stripeOnboardingStatus,
+    bool? stripeChargesEnabled,
+    bool? stripePayoutsEnabled,
     DateTime? createdAt,
   }) {
     return Profile(
@@ -74,6 +95,11 @@ class Profile extends Equatable {
       licenseNo: licenseNo ?? this.licenseNo,
       licenseAuthority: licenseAuthority ?? this.licenseAuthority,
       isVerified: isVerified ?? this.isVerified,
+      stripeAccountId: stripeAccountId ?? this.stripeAccountId,
+      stripeOnboardingStatus:
+          stripeOnboardingStatus ?? this.stripeOnboardingStatus,
+      stripeChargesEnabled: stripeChargesEnabled ?? this.stripeChargesEnabled,
+      stripePayoutsEnabled: stripePayoutsEnabled ?? this.stripePayoutsEnabled,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -88,6 +114,10 @@ class Profile extends Equatable {
     licenseNo,
     licenseAuthority,
     isVerified,
+    stripeAccountId,
+    stripeOnboardingStatus,
+    stripeChargesEnabled,
+    stripePayoutsEnabled,
     createdAt,
   ];
 }

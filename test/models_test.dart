@@ -270,7 +270,7 @@ void main() {
       expect(payout.amountCents, 270000);
       expect(payout.status, PayoutStatus.released);
       expect(payout.amountDisplay, 'HK\$2700');
-      expect(payout.statusLabel, '已放款');
+      expect(payout.statusLabel, '已提现');
     });
 
     test('pending status label is correct', () {
@@ -286,7 +286,7 @@ void main() {
       });
 
       expect(payout.status, PayoutStatus.pending);
-      expect(payout.statusLabel, '待放款');
+      expect(payout.statusLabel, '可提现');
     });
   });
 

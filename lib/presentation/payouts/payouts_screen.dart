@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/providers.dart';
 import '../../data/models/payout.dart';
+import '../../data/repositories/payout_repository.dart';
 
 class PayoutsScreen extends ConsumerStatefulWidget {
   const PayoutsScreen({super.key});
@@ -12,8 +14,14 @@ class PayoutsScreen extends ConsumerStatefulWidget {
 
 class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
   List<Payout> _payouts = [];
-  int _totalReleased = 0;
+  PayoutSummary _summary = const PayoutSummary(
+    availableCents: 0,
+    paidOutCents: 0,
+    heldCents: 0,
+    pendingCount: 0,
+  );
   bool _loading = true;
+  bool _actionLoading = false;
 
   @override
   void initState() {
@@ -28,11 +36,11 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
     try {
       final repo = ref.read(payoutRepositoryProvider);
       final payouts = await repo.getMyPayouts(profile.id);
-      final total = await repo.getTotalReleased(profile.id);
+      final summary = await repo.getSummary(profile.id);
       if (mounted) {
         setState(() {
           _payouts = payouts;
-          _totalReleased = total;
+          _summary = summary;
           _loading = false;
         });
       }
@@ -41,8 +49,70 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
     }
   }
 
+  Future<void> _setupStripeConnect() async {
+    setState(() => _actionLoading = true);
+    try {
+      final repo = ref.read(payoutRepositoryProvider);
+      final result = await repo.setupStripeConnect();
+      if (result.url != null) {
+        await launchUrl(
+          Uri.parse(result.url!),
+          mode: LaunchMode.externalApplication,
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Stripe 收款設定已完成')),
+        );
+      }
+      await ref.read(authNotifierProvider.notifier).refresh();
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Stripe 設定失敗：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
+  Future<void> _withdrawToStripe() async {
+    setState(() => _actionLoading = true);
+    try {
+      final repo = ref.read(payoutRepositoryProvider);
+      final result = await repo.requestWithdrawal();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '已提交 ${result.payoutCount} 筆提现：HK\$${(result.amountCents / 100).toStringAsFixed(0)}',
+            ),
+          ),
+        );
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('提现失敗，請先完成 Stripe 收款設定：$e')),
+        );
+      }
+      final profile = ref.read(authNotifierProvider);
+      if (!(profile?.stripePayoutsEnabled ?? false)) {
+        await _setupStripeConnect();
+      }
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final profile = ref.watch(authNotifierProvider);
+    final stripeReady = profile?.stripePayoutsEnabled ?? false;
+    final availableCents = _summary.availableCents;
+
     return Scaffold(
       appBar: AppBar(title: const Text('我的收益')),
       body: _loading
@@ -51,7 +121,6 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
               onRefresh: _load,
               child: CustomScrollView(
                 slivers: [
-                  // Summary card
                   SliverToBoxAdapter(
                     child: Container(
                       margin: const EdgeInsets.all(16),
@@ -71,7 +140,7 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            '累計已到帳',
+                            '可提现收入',
                             style: TextStyle(
                               color: Colors.white70,
                               fontSize: 14,
@@ -79,7 +148,7 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'HK\$${(_totalReleased / 100).toStringAsFixed(2)}',
+                            'HK\$${(availableCents / 100).toStringAsFixed(2)}',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 32,
@@ -88,10 +157,42 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${_payouts.where((p) => p.status == PayoutStatus.released).length} 筆已到帳 · '
-                            '${_payouts.where((p) => p.status == PayoutStatus.pending).length} 筆待放款',
+                            '已提现 HK\$${(_summary.paidOutCents / 100).toStringAsFixed(0)} · '
+                            '${_summary.pendingCount} 筆完成訂單可提现',
                             style: const TextStyle(color: Colors.white70),
                           ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: _actionLoading
+                                    ? null
+                                    : _setupStripeConnect,
+                                icon: const Icon(Icons.account_balance),
+                                label: Text(
+                                  stripeReady ? '更新 Stripe 設定' : '設定 Stripe 收款',
+                                ),
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: _actionLoading ||
+                                        availableCents <= 0 ||
+                                        !stripeReady
+                                    ? null
+                                    : _withdrawToStripe,
+                                icon: const Icon(Icons.payments_outlined),
+                                label: const Text('提现到 Stripe'),
+                              ),
+                            ],
+                          ),
+                          if (!stripeReady) ...[
+                            const SizedBox(height: 10),
+                            const Text(
+                              '首次提现前需要完成 Stripe Connect onboarding。',
+                              style: TextStyle(color: Colors.white70),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -173,8 +274,8 @@ class _PayoutTile extends StatelessWidget {
         ),
         subtitle: Text(
           payout.status == PayoutStatus.released && payout.releasedAt != null
-              ? '已到帳 ${_fmtDate(payout.releasedAt!)}'
-              : '待放款 · 平台佣金 ${payout.platformFeeDisplay}',
+              ? '已提现 ${_fmtDate(payout.releasedAt!)}'
+              : '可提现 · 平台佣金 ${payout.platformFeeDisplay}',
         ),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,

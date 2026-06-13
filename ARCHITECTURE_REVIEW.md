@@ -92,17 +92,16 @@ alter table payouts add column stripe_transfer_id text;
 
 2. Add server-only endpoints or Supabase Edge Functions:
 
-- `create_connected_account`
-- `create_account_onboarding_link`
-- `create_checkout_session`
-- `stripe_webhook`
-- `request_withdrawal`
-- `release_transfer_after_completion`
+- `setup-stripe-connect`
+- `create-checkout-session`
+- `stripe-webhook`
+- `request-payout`
 
 3. Change state source of truth:
 
 - `created -> paid` only after Stripe webhook confirms payment.
-- `completed -> payout released` only after transfer/payout succeeds.
+- `completed -> payout pending` creates seller available balance.
+- `pending payout -> released` only after Stripe transfer succeeds.
 - App buttons request actions; server/webhooks commit money state.
 
 4. Keep Flutter SDK out of the Connect secret path:
