@@ -142,12 +142,28 @@ class PayoutRepository {
 
   /// Create or refresh the seller's Stripe Connect onboarding link.
   Future<StripeConnectResult> setupStripeConnect() async {
-    final res = await _client.functions.invoke('setup-stripe-connect');
-    final data = res.data;
-    if (data is! Map) {
-      throw Exception('Stripe Connect setup did not return JSON');
+    try {
+      final res = await _client.functions.invoke('setup-stripe-connect');
+      final data = res.data;
+      if (data is! Map) {
+        throw Exception('Stripe Connect setup did not return JSON');
+      }
+      return StripeConnectResult.fromJson(data);
+    } on FunctionException catch (error) {
+      final details = error.details;
+      final serverError = details is Map
+          ? '${details['error'] ?? ''} ${details['detail'] ?? ''}'.trim()
+          : details.toString();
+      if (serverError.contains('signed up for Connect')) {
+        throw Exception(
+          'Stripe Sandbox 平台尚未啟用 Connect。請由平台管理員先到 '
+          'dashboard.stripe.com/connect 完成一次啟用設定。',
+        );
+      }
+      throw Exception(
+        serverError.isEmpty ? 'Stripe Connect 設定失敗' : serverError,
+      );
     }
-    return StripeConnectResult.fromJson(data);
   }
 
   /// Transfer all available completed-order earnings to the seller.

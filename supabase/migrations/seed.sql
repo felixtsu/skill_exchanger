@@ -16,7 +16,7 @@
 -- Host 2: Sarah the architect (Layer A, verified)
 -- Host 3: Marcus the React teacher (Layer B)
 -- Host 4: Yuki the Japanese teacher (Layer B)
--- Guest 1: Li Tongxue (dual role, not verified)
+-- Guest 1: Li Tongxue (buyer, not verified)
 
 -- Authenticated workshop users can still create their own profiles later.
 
@@ -40,7 +40,7 @@ begin
     (v_host2, 'Sarah 建築師', '註冊建築師，香港大學建築系畢業，專注住宅及商業設計', true, 'ARB-HK-0451', 'Architects Registration Board', true),
     (v_host3, 'Marcus 工程師', '全棧工程師，8 年 React/Vue 經驗，曾任職騰訊', true, null, null, false),
     (v_host4, 'Yuki 老師', '日語教師，東京大學日語教育碩士，N1 滿分', true, null, null, false),
-    (v_guest1, '李同學', '21days 學員，產品經理，正在學編程', true, null, null, false)
+    (v_guest1, '李同學', '21days 學員，產品經理，正在學編程', false, null, null, false)
   on conflict (id) do update set
     display_name = excluded.display_name,
     bio = excluded.bio,
@@ -48,6 +48,30 @@ begin
     license_no = excluded.license_no,
     license_authority = excluded.license_authority,
     is_verified = excluded.is_verified;
+
+  update profiles
+  set seller_program = 'directory',
+      settlement_strategy = 'external_seller',
+      application_fee_bps = 0
+  where id = v_host1;
+
+  update profiles
+  set seller_program = 'invite_connect',
+      settlement_strategy = 'destination_charge',
+      application_fee_bps = 1000
+  where id = v_host2;
+
+  update profiles
+  set seller_program = 'self_serve_connect',
+      settlement_strategy = 'destination_charge',
+      application_fee_bps = 1000
+  where id = v_host3;
+
+  update profiles
+  set seller_program = 'self_serve_connect',
+      settlement_strategy = 'platform_transfer',
+      application_fee_bps = 1000
+  where id = v_host4;
 
   -- -------------------------------------------------------
   -- STEP 3: listings (30 total: 15 Layer A + 15 Layer B)
@@ -415,18 +439,12 @@ begin
   -- STEP 6: payouts
   -- -------------------------------------------------------
 
-  -- These rows represent the payout ledger for seeded historical orders.
-  -- Runtime app transitions generate new payout rows automatically.
-  insert into payouts (order_id, host_id, amount_cents, platform_fee_cents, status, released_at)
-  values
-    ('b0000001-0000-0000-0000-000000000001'::uuid, v_host1, 270000, 30000, 'released', now() - interval '20 days'),
-    ('b0000002-0000-0000-0000-000000000002'::uuid, v_host2, 1800000, 200000, 'released', now() - interval '15 days'),
-    ('b0000003-0000-0000-0000-000000000003'::uuid, v_host3, 45000, 5000, 'released', now() - interval '10 days'),
-    ('b0000004-0000-0000-0000-000000000004'::uuid, v_host3, 90000, 10000, 'released', now() - interval '5 days'),
-    ('b0000005-0000-0000-0000-000000000005'::uuid, v_host4, 72000, 8000, 'released', now() - interval '2 days'),
-    -- pending payouts (in progress)
-    ('b0000009-0000-0000-0000-000000000009'::uuid, v_host3, 450000, 50000, 'pending', null),
-    ('b0000010-0000-0000-0000-000000000010'::uuid, v_host1, 720000, 80000, 'pending', null)
-  on conflict do nothing;
+  -- Only platform_transfer orders create internal payout rows. The completed
+  -- host4 order was inserted above and generated one through the trigger.
+  update payouts
+  set status = 'released',
+      released_at = now() - interval '2 days',
+      stripe_transfer_status = 'demo_released'
+  where order_id = 'b0000005-0000-0000-0000-000000000005'::uuid;
 
 end $$;

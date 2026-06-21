@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/repositories/auth_repository.dart';
 import '../data/repositories/listing_repository.dart';
 import '../data/repositories/order_repository.dart';
+import '../data/repositories/order_message_repository.dart';
 import '../data/repositories/review_repository.dart';
 import '../data/repositories/payout_repository.dart';
 import '../data/models/profile.dart';
@@ -25,6 +26,10 @@ final listingRepositoryProvider = Provider<ListingRepository>((ref) {
 /// Order repository provider
 final orderRepositoryProvider = Provider<OrderRepository>((ref) {
   return OrderRepository(ref.watch(supabaseProvider));
+});
+
+final orderMessageRepositoryProvider = Provider<OrderMessageRepository>((ref) {
+  return OrderMessageRepository(ref.watch(supabaseProvider));
 });
 
 /// Review repository provider

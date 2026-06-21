@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/providers.dart';
 import '../../data/models/order.dart';
+import '../../data/models/order_message.dart';
 import '../../data/models/review.dart';
+import '../../data/models/seller_program.dart';
 import '../../widgets/order_status_badge.dart';
 import '../../widgets/rating_stars.dart';
 
@@ -19,8 +21,12 @@ class OrderDetailScreen extends ConsumerStatefulWidget {
 class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   Order? _order;
   List<Review> _reviews = [];
+  List<OrderMessage> _messages = [];
+  final _messageController = TextEditingController();
   bool _loading = true;
   bool _actionLoading = false;
+  bool _sendingMessage = false;
+  String? _loadError;
 
   @override
   void initState() {
@@ -28,22 +34,74 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     try {
       final orderRepo = ref.read(orderRepositoryProvider);
       final reviewRepo = ref.read(reviewRepositoryProvider);
+      final messageRepo = ref.read(orderMessageRepositoryProvider);
       final order = await orderRepo.getOrder(widget.orderId);
-      final reviews = await reviewRepo.getReviewsForHost(order?.guestId ?? '');
+      final reviews = order == null
+          ? <Review>[]
+          : await reviewRepo.getReviewsForOrder(widget.orderId);
+      final messages = order == null
+          ? <OrderMessage>[]
+          : await messageRepo.getMessages(widget.orderId);
       if (mounted) {
         setState(() {
           _order = order;
           _reviews = reviews;
+          _messages = messages;
           _loading = false;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loadError = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _sendMessage() async {
+    final profile = ref.read(authNotifierProvider);
+    final body = _messageController.text.trim();
+    if (profile == null || body.isEmpty || _sendingMessage) return;
+
+    setState(() => _sendingMessage = true);
+    try {
+      final message = await ref
+          .read(orderMessageRepositoryProvider)
+          .sendMessage(
+            orderId: widget.orderId,
+            senderId: profile.id,
+            body: body,
+          );
+      if (mounted) {
+        setState(() {
+          _messages = [..._messages, message];
+          _messageController.clear();
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('訊息發送失敗：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _sendingMessage = false);
     }
   }
 
@@ -58,7 +116,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         webOnlyWindowName: '_self',
       );
       if (!launched) {
-        throw Exception('未能開啟 Stripe Checkout');
+        throw Exception('未能開啟付款頁面');
       }
     } catch (e) {
       if (mounted) {
@@ -154,18 +212,18 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   Future<void> _leaveReview(int rating, String comment) async {
     final profile = ref.read(authNotifierProvider);
     if (profile == null || _order == null) return;
+    if (profile.id != _order!.guestId ||
+        _order!.status != OrderStatus.completed) {
+      return;
+    }
 
     try {
       final reviewRepo = ref.read(reviewRepositoryProvider);
-      // Determine reviewee
-      final revieweeId = profile.id == _order!.guestId
-          ? _order!.hostId
-          : _order!.guestId;
 
       await reviewRepo.createReview(
         orderId: widget.orderId,
         reviewerId: profile.id,
-        revieweeId: revieweeId,
+        revieweeId: _order!.hostId,
         rating: rating,
         comment: comment,
       );
@@ -216,7 +274,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 controller: commentCtrl,
                 decoration: const InputDecoration(
                   labelText: '評價內容',
-                  hintText: '講吓你的體驗...',
+                  hintText: '講下你的體驗...',
                 ),
                 maxLines: 3,
               ),
@@ -252,7 +310,12 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     if (_order == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: const Center(child: Text('訂單不存在')),
+        body: Center(
+          child: Text(
+            _loadError == null ? '訂單不存在' : '載入訂單失敗\n$_loadError',
+            textAlign: TextAlign.center,
+          ),
+        ),
       );
     }
 
@@ -260,6 +323,11 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final profile = ref.watch(authNotifierProvider);
     final isGuest = profile?.id == order.guestId;
     final isHost = profile?.id == order.hostId;
+    final hasReviewed =
+        profile != null &&
+        _reviews.any((review) => review.reviewerId == profile.id);
+    final canReview =
+        isGuest && order.status == OrderStatus.completed && !hasReviewed;
 
     return Scaffold(
       appBar: AppBar(title: const Text('訂單詳情')),
@@ -274,7 +342,16 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    OrderStatusBadge(status: order.status, large: true),
+                    OrderStatusBadge(
+                      status: order.status,
+                      large: true,
+                      labelOverride:
+                          order.status == OrderStatus.created &&
+                              order.settlementStrategySnapshot ==
+                                  SettlementStrategy.externalSeller
+                          ? '待服務方聯絡'
+                          : null,
+                    ),
                     const SizedBox(height: 12),
                     _StatusTimeline(order: order),
                   ],
@@ -309,15 +386,91 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     ),
                     const Divider(height: 24),
                     _InfoRow(label: '訂單金額', value: order.priceDisplay),
-                    _InfoRow(
-                      label: '平台佣金 (10%)',
-                      value: order.platformFeeDisplay,
+                    if (isHost) ...[
+                      _InfoRow(label: '平台費', value: order.platformFeeDisplay),
+                      _InfoRow(
+                        label: '服務方收益',
+                        value: order.hostPayoutDisplay,
+                        highlight: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Private order conversation
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '訂單溝通',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
                     ),
-                    _InfoRow(
-                      label: '服務方實收 (90%)',
-                      value: order.hostPayoutDisplay,
-                      highlight: true,
+                    const SizedBox(height: 4),
+                    Text(
+                      '只有此訂單的買家和服務方可以查看。可在這裡確認需求、聯絡方式及外部付款安排。',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                     ),
+                    const SizedBox(height: 12),
+                    if (_messages.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          isGuest
+                              ? '請先告訴服務方你的需求或方便聯絡的方式。'
+                              : '買家尚未留言，你也可以主動說明下一步安排。',
+                          style: TextStyle(color: Colors.grey[600]),
+                        ),
+                      )
+                    else
+                      ..._messages.map(
+                        (message) => _OrderMessageBubble(
+                          message: message,
+                          isMine: message.senderId == profile?.id,
+                        ),
+                      ),
+                    if (order.status != OrderStatus.cancelled) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _messageController,
+                              minLines: 1,
+                              maxLines: 4,
+                              maxLength: 2000,
+                              decoration: const InputDecoration(
+                                labelText: '輸入訊息',
+                                hintText: '需求、聯絡方法、付款或交付安排…',
+                                counterText: '',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            onPressed: _sendingMessage ? null : _sendMessage,
+                            icon: _sendingMessage
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.send),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -428,6 +581,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             onDeliver: _deliver,
             onComplete: _complete,
             onCancel: _cancel,
+            canReview: canReview,
             onReview: _showReviewDialog,
           ),
         ),
@@ -442,22 +596,39 @@ class _StatusTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final steps = [
-      ('created', '落單', order.createdAt),
-      ('paid', '已付款', order.paidAt),
-      ('inProgress', '進行中', null),
-      ('delivered', '已交付', order.deliveredAt),
-      ('completed', '已完成', order.completedAt),
-    ];
+    final isExternal =
+        order.settlementStrategySnapshot == SettlementStrategy.externalSeller;
+    final steps = isExternal
+        ? <(String, String, DateTime?)>[
+            ('created', '已提交請求', order.createdAt),
+            ('inProgress', '進行中', null),
+            ('delivered', '已交付', order.deliveredAt),
+            ('completed', '已完成', order.completedAt),
+          ]
+        : <(String, String, DateTime?)>[
+            ('created', '落單', order.createdAt),
+            ('paid', '已付款', order.paidAt),
+            ('inProgress', '進行中', null),
+            ('delivered', '已交付', order.deliveredAt),
+            ('completed', '已完成', order.completedAt),
+          ];
 
-    final currentIdx = switch (order.status) {
-      OrderStatus.created => 0,
-      OrderStatus.paid => 1,
-      OrderStatus.inProgress => 2,
-      OrderStatus.delivered => 3,
-      OrderStatus.completed => 4,
-      _ => 0,
-    };
+    final currentIdx = isExternal
+        ? switch (order.status) {
+            OrderStatus.created => 0,
+            OrderStatus.inProgress => 1,
+            OrderStatus.delivered => 2,
+            OrderStatus.completed => 3,
+            _ => 0,
+          }
+        : switch (order.status) {
+            OrderStatus.created => 0,
+            OrderStatus.paid => 1,
+            OrderStatus.inProgress => 2,
+            OrderStatus.delivered => 3,
+            OrderStatus.completed => 4,
+            _ => 0,
+          };
 
     return Row(
       children: List.generate(steps.length * 2 - 1, (i) {
@@ -488,6 +659,42 @@ class _StatusTimeline extends StatelessWidget {
           );
         }
       }),
+    );
+  }
+}
+
+class _OrderMessageBubble extends StatelessWidget {
+  final OrderMessage message;
+  final bool isMine;
+
+  const _OrderMessageBubble({required this.message, required this.isMine});
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 520),
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: isMine
+              ? Theme.of(context).colorScheme.primaryContainer
+              : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              message.senderDisplayName ?? (isMine ? '你' : '訂單參與者'),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 3),
+            Text(message.body),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -534,6 +741,7 @@ class _ActionButtons extends StatelessWidget {
   final VoidCallback onDeliver;
   final VoidCallback onComplete;
   final VoidCallback onCancel;
+  final bool canReview;
   final VoidCallback onReview;
 
   const _ActionButtons({
@@ -546,6 +754,7 @@ class _ActionButtons extends StatelessWidget {
     required this.onDeliver,
     required this.onComplete,
     required this.onCancel,
+    required this.canReview,
     required this.onReview,
   });
 
@@ -554,31 +763,61 @@ class _ActionButtons extends StatelessWidget {
     if (order.status == OrderStatus.completed ||
         order.status == OrderStatus.cancelled ||
         order.status == OrderStatus.disputed) {
-      return OutlinedButton(
-        onPressed: onReview,
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-        child: const Text('留下評價'),
-      );
+      return canReview
+          ? OutlinedButton(
+              onPressed: onReview,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: const Text('評價此訂單的服務方'),
+            )
+          : const SizedBox.shrink();
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (isGuest && order.status == OrderStatus.created)
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: loading ? null : onPay,
-              child: loading
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text('立即付款 ${order.priceDisplay}'),
+          if (order.settlementStrategySnapshot ==
+              SettlementStrategy.externalSeller)
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.contact_support_outlined),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        '此服務由 ${order.hostDisplayName ?? '服務方'} 直接收款。'
+                        '你的服務請求已建立，服務方會聯絡你安排付款；平台不會收取這筆款項。',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: loading ? null : onPay,
+                child: loading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text('立即付款 ${order.priceDisplay}'),
+              ),
             ),
-          ),
-        if (isHost && order.status == OrderStatus.paid)
+        if (isHost &&
+            (order.status == OrderStatus.paid ||
+                (order.status == OrderStatus.created &&
+                    order.settlementStrategySnapshot ==
+                        SettlementStrategy.externalSeller)))
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -589,7 +828,11 @@ class _ActionButtons extends StatelessWidget {
                       width: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('接單開始'),
+                  : Text(
+                      order.status == OrderStatus.created
+                          ? '確認接單並開始服務'
+                          : '接單開始',
+                    ),
             ),
           ),
         if (isHost && order.status == OrderStatus.inProgress)

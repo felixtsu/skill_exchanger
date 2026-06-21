@@ -52,6 +52,18 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
       ).showSnackBar(const SnackBar(content: Text('請先登入')));
       return;
     }
+    if (profile.isHost) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('服務方帳戶不能落單，請使用買家帳戶')));
+      return;
+    }
+    if (profile.id == _listing!.hostId) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('不能購買自己刊登的服務')));
+      return;
+    }
 
     try {
       final orderRepo = ref.read(orderRepositoryProvider);
@@ -88,6 +100,9 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
     }
 
     final listing = _listing!;
+    final profile = ref.watch(authNotifierProvider);
+    final canOrder =
+        profile != null && !profile.isHost && profile.id != listing.hostId;
     final avgRating = _reviews.isEmpty
         ? 0.0
         : _reviews.map((r) => r.rating).reduce((a, b) => a + b) /
@@ -233,24 +248,6 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
                       color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
-                  const Spacer(),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '平台佣金 10%',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                      Text(
-                        '服務方實收 ${_hostPayout(listing.priceCents)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -318,11 +315,17 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: ElevatedButton(
-            onPressed: _order,
+            onPressed: canOrder ? _order : null,
             style: ElevatedButton.styleFrom(
               minimumSize: const Size.fromHeight(52),
             ),
-            child: Text('立即落單 — ${listing.priceDisplay}'),
+            child: Text(
+              profile?.id == listing.hostId
+                  ? '這是你刊登的服務'
+                  : profile?.isHost == true
+                  ? '服務方帳戶不能落單'
+                  : '立即落單 — ${listing.priceDisplay}',
+            ),
           ),
         ),
       ),
@@ -354,10 +357,6 @@ class _ListingDetailScreenState extends ConsumerState<ListingDetailScreen> {
       case ListingFormat.deliverable:
         return '交付件';
     }
-  }
-
-  String _hostPayout(int cents) {
-    return 'HK\$${((cents * 0.90) / 100).toStringAsFixed(0)}';
   }
 }
 

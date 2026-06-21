@@ -40,6 +40,20 @@ class ReviewRepository {
     return res.map((e) => _reviewFromJson(e)).toList();
   }
 
+  /// Get reviews attached to one order.
+  Future<List<Review>> getReviewsForOrder(String orderId) async {
+    final res = await _client
+        .from('reviews')
+        .select('''
+          *,
+          profiles_reviewer:reviewer_id (display_name),
+          profiles_reviewee:reviewee_id (display_name)
+        ''')
+        .eq('order_id', orderId)
+        .order('created_at', ascending: false);
+    return res.map((e) => _reviewFromJson(e)).toList();
+  }
+
   /// Get reviews for a specific listing (via orders).
   Future<List<Review>> getReviewsForListing(String listingId) async {
     // Get order IDs for this listing
@@ -103,8 +117,8 @@ class ReviewRepository {
       createdAt: DateTime.parse(json['created_at'] as String),
       reviewerDisplayName: reviewer?['display_name'] as String?,
       revieweeDisplayName: reviewee?['display_name'] as String?,
-      listingTitle: order != null
-          ? '訂單 ${order['id'].toString().substring(0, 8)}'
+      listingTitle: order?['id'] is String
+          ? '訂單 ${(order!['id'] as String).substring(0, 8)}'
           : null,
     );
   }

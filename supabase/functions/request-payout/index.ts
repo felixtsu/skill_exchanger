@@ -4,6 +4,7 @@ import { stripeRequest } from "../_shared/stripe.ts";
 
 type ProfileRow = {
   id: string;
+  settlement_strategy: string;
   stripe_account_id: string | null;
   stripe_payouts_enabled: boolean;
 };
@@ -48,7 +49,7 @@ Deno.serve(async (req) => {
   const serviceClient = createClient(supabaseUrl, serviceRoleKey);
   const { data: profile, error: profileError } = await serviceClient
     .from("profiles")
-    .select("id, stripe_account_id, stripe_payouts_enabled")
+    .select("id, settlement_strategy, stripe_account_id, stripe_payouts_enabled")
     .eq("id", userData.user.id)
     .single();
 
@@ -57,6 +58,13 @@ Deno.serve(async (req) => {
   }
 
   const seller = profile as ProfileRow;
+  if (seller.settlement_strategy !== "platform_transfer") {
+    return jsonResponse({
+      error: "This seller does not use the platform withdrawal ledger",
+      code: "withdrawal_not_supported",
+    }, 409);
+  }
+
   if (!seller.stripe_account_id || !seller.stripe_payouts_enabled) {
     return jsonResponse({ error: "Stripe onboarding required", code: "requires_onboarding" }, 409);
   }

@@ -23,7 +23,23 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isLoginPage = state.matchedLocation == '/login';
 
       if (!isLoggedIn && !isLoginPage) return '/login';
-      if (isLoggedIn && isLoginPage) return '/';
+      if (isLoggedIn && isLoginPage) {
+        return profile.isHost ? '/incoming-orders' : '/';
+      }
+
+      if (isLoggedIn) {
+        final path = state.matchedLocation;
+        if (profile.isHost && (path == '/' || path == '/orders')) {
+          return '/incoming-orders';
+        }
+        if (!profile.isHost &&
+            (path == '/publish' ||
+                path == '/my-listings' ||
+                path == '/incoming-orders' ||
+                path == '/payouts')) {
+          return '/';
+        }
+      }
       return null;
     },
     routes: [

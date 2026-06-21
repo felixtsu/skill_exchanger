@@ -86,7 +86,7 @@ begin
     v_buyer,
     'Demo 買家',
     'Workshop demo 買家帳戶',
-    true,
+    false,
     false
   )
   on conflict (id) do update set

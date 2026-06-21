@@ -36,6 +36,12 @@ class _PublishScreenState extends ConsumerState<PublishScreen> {
     if (!_formKey.currentState!.validate()) return;
     final profile = ref.read(authNotifierProvider);
     if (profile == null) return;
+    if (!profile.isHost) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('買家帳戶不能刊登服務')));
+      return;
+    }
 
     setState(() => _loading = true);
     try {

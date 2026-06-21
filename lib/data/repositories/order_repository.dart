@@ -24,7 +24,7 @@ class OrderRepository {
 
     final data = res.data;
     if (data is! Map || data['url'] is! String) {
-      throw Exception('Stripe Checkout 未有回傳付款連結');
+      throw Exception('付款頁面未有回傳付款連結');
     }
 
     return data['url'] as String;
@@ -148,55 +148,12 @@ class OrderRepository {
     final guest = json['profiles_guest'] as Map<String, dynamic>?;
     final host = json['profiles_host'] as Map<String, dynamic>?;
 
-    return Order(
-      id: json['id'] as String,
-      listingId: json['listing_id'] as String,
-      guestId: json['guest_id'] as String,
-      hostId: json['host_id'] as String,
-      priceCents: json['price_cents'] as int,
-      platformFeeCents: json['platform_fee_cents'] as int,
-      hostPayoutCents: json['host_payout_cents'] as int,
-      status: _parseStatus(json['status'] as String),
-      createdAt: DateTime.parse(json['created_at'] as String),
-      paidAt: json['paid_at'] != null
-          ? DateTime.parse(json['paid_at'] as String)
-          : null,
-      deliveredAt: json['delivered_at'] != null
-          ? DateTime.parse(json['delivered_at'] as String)
-          : null,
-      completedAt: json['completed_at'] != null
-          ? DateTime.parse(json['completed_at'] as String)
-          : null,
-      deliverableUrl: json['deliverable_url'] as String?,
-      deliverableNote: json['deliverable_note'] as String?,
-      stripeCheckoutSessionId: json['stripe_checkout_session_id'] as String?,
-      stripePaymentIntentId: json['stripe_payment_intent_id'] as String?,
-      stripePaymentStatus: json['stripe_payment_status'] as String?,
-      listingTitle: listing?['title'] as String?,
-      listingCategory: listing?['category'] as String?,
-      guestDisplayName: guest?['display_name'] as String?,
-      hostDisplayName: host?['display_name'] as String?,
-    );
-  }
-
-  static OrderStatus _parseStatus(String value) {
-    switch (value) {
-      case 'created':
-        return OrderStatus.created;
-      case 'paid':
-        return OrderStatus.paid;
-      case 'in_progress':
-        return OrderStatus.inProgress;
-      case 'delivered':
-        return OrderStatus.delivered;
-      case 'completed':
-        return OrderStatus.completed;
-      case 'disputed':
-        return OrderStatus.disputed;
-      case 'cancelled':
-        return OrderStatus.cancelled;
-      default:
-        return OrderStatus.created;
-    }
+    return Order.fromJson({
+      ...json,
+      'listing_title': listing?['title'],
+      'listing_category': listing?['category'],
+      'guest_display_name': guest?['display_name'],
+      'host_display_name': host?['display_name'],
+    });
   }
 }

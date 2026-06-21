@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'seller_program.dart';
 
 enum OrderStatus {
   created,
@@ -18,6 +19,9 @@ class Order extends Equatable {
   final int priceCents;
   final int platformFeeCents;
   final int hostPayoutCents;
+  final SellerProgram sellerProgramSnapshot;
+  final SettlementStrategy settlementStrategySnapshot;
+  final int applicationFeeBpsSnapshot;
   final OrderStatus status;
   final DateTime createdAt;
   final DateTime? paidAt;
@@ -43,6 +47,9 @@ class Order extends Equatable {
     required this.priceCents,
     required this.platformFeeCents,
     required this.hostPayoutCents,
+    this.sellerProgramSnapshot = SellerProgram.directory,
+    this.settlementStrategySnapshot = SettlementStrategy.externalSeller,
+    this.applicationFeeBpsSnapshot = 0,
     required this.status,
     required this.createdAt,
     this.paidAt,
@@ -74,6 +81,14 @@ class Order extends Equatable {
       priceCents: json['price_cents'] as int,
       platformFeeCents: json['platform_fee_cents'] as int,
       hostPayoutCents: json['host_payout_cents'] as int,
+      sellerProgramSnapshot: SellerProgramValue.parse(
+        json['seller_program_snapshot'] as String?,
+      ),
+      settlementStrategySnapshot: SettlementStrategyValue.parse(
+        json['settlement_strategy_snapshot'] as String?,
+      ),
+      applicationFeeBpsSnapshot:
+          json['application_fee_bps_snapshot'] as int? ?? 0,
       status: _parseStatus(json['status'] as String),
       createdAt: DateTime.parse(json['created_at'] as String),
       paidAt: json['paid_at'] != null
@@ -166,6 +181,9 @@ class Order extends Equatable {
       'price_cents': priceCents,
       'platform_fee_cents': platformFeeCents,
       'host_payout_cents': hostPayoutCents,
+      'seller_program_snapshot': sellerProgramSnapshot.dbValue,
+      'settlement_strategy_snapshot': settlementStrategySnapshot.dbValue,
+      'application_fee_bps_snapshot': applicationFeeBpsSnapshot,
       'status': statusString,
       'created_at': createdAt.toIso8601String(),
       'paid_at': paidAt?.toIso8601String(),
@@ -187,6 +205,9 @@ class Order extends Equatable {
     int? priceCents,
     int? platformFeeCents,
     int? hostPayoutCents,
+    SellerProgram? sellerProgramSnapshot,
+    SettlementStrategy? settlementStrategySnapshot,
+    int? applicationFeeBpsSnapshot,
     OrderStatus? status,
     DateTime? createdAt,
     DateTime? paidAt,
@@ -210,6 +231,12 @@ class Order extends Equatable {
       priceCents: priceCents ?? this.priceCents,
       platformFeeCents: platformFeeCents ?? this.platformFeeCents,
       hostPayoutCents: hostPayoutCents ?? this.hostPayoutCents,
+      sellerProgramSnapshot:
+          sellerProgramSnapshot ?? this.sellerProgramSnapshot,
+      settlementStrategySnapshot:
+          settlementStrategySnapshot ?? this.settlementStrategySnapshot,
+      applicationFeeBpsSnapshot:
+          applicationFeeBpsSnapshot ?? this.applicationFeeBpsSnapshot,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       paidAt: paidAt ?? this.paidAt,
@@ -238,6 +265,9 @@ class Order extends Equatable {
     priceCents,
     platformFeeCents,
     hostPayoutCents,
+    sellerProgramSnapshot,
+    settlementStrategySnapshot,
+    applicationFeeBpsSnapshot,
     status,
     createdAt,
     paidAt,

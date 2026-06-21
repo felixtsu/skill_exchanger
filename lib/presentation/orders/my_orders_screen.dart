@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/providers.dart';
 import '../../data/models/order.dart';
+import '../../data/models/seller_program.dart';
 import '../../widgets/order_status_badge.dart';
 
 class MyOrdersScreen extends ConsumerStatefulWidget {
@@ -12,24 +13,14 @@ class MyOrdersScreen extends ConsumerStatefulWidget {
   ConsumerState<MyOrdersScreen> createState() => _MyOrdersScreenState();
 }
 
-class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen> {
   List<Order> _purchases = [];
-  List<Order> _sales = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     _load();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -39,11 +30,9 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
     final orderRepo = ref.read(orderRepositoryProvider);
     try {
       final purchases = await orderRepo.getMyPurchases(profile.id);
-      final sales = await orderRepo.getMySales(profile.id);
       if (mounted) {
         setState(() {
           _purchases = purchases;
-          _sales = sales;
           _loading = false;
         });
       }
@@ -55,32 +44,13 @@ class _MyOrdersScreenState extends ConsumerState<MyOrdersScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('我的訂單'),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: '我落單'),
-            Tab(text: '我接單'),
-          ],
-        ),
-      ),
+      appBar: AppBar(title: const Text('我的訂單')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _OrderList(
-                  orders: _purchases,
-                  emptyMessage: '暫時未有落單紀錄，去睇吓有咩服務啱用。',
-                  onRefresh: _load,
-                ),
-                _OrderList(
-                  orders: _sales,
-                  emptyMessage: '暫時未有人落單，繼續推廣你的服務。',
-                  onRefresh: _load,
-                ),
-              ],
+          : _OrderList(
+              orders: _purchases,
+              emptyMessage: '暫時未有落單紀錄，去睇吓有咩服務啱用。',
+              onRefresh: _load,
             ),
     );
   }
@@ -147,7 +117,15 @@ class _OrderList extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        OrderStatusBadge(status: order.status),
+                        OrderStatusBadge(
+                          status: order.status,
+                          labelOverride:
+                              order.status == OrderStatus.created &&
+                                  order.settlementStrategySnapshot ==
+                                      SettlementStrategy.externalSeller
+                              ? '待服務方聯絡'
+                              : null,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),

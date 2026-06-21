@@ -129,6 +129,15 @@ class ListingRepository {
     required int revisions,
     String? coverImageUrl,
   }) async {
+    final profile = await _client
+        .from('profiles')
+        .select('is_host')
+        .eq('id', hostId)
+        .maybeSingle();
+    if (profile?['is_host'] != true) {
+      throw StateError('buyer accounts cannot publish listings');
+    }
+
     final data = {
       'host_id': hostId,
       'title': title,

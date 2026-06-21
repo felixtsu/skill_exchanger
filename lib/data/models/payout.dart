@@ -86,9 +86,9 @@ class Payout extends Equatable {
   String get statusLabel {
     switch (status) {
       case PayoutStatus.pending:
-        return '可提现';
+        return '可提現';
       case PayoutStatus.released:
-        return '已提现';
+        return '已轉出';
       case PayoutStatus.held:
         return '暫停放款';
     }

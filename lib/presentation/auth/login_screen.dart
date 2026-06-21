@@ -56,11 +56,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  Future<void> _enterDemoHost() async {
+  Future<void> _enterDirectorySeller() async {
     await _demoSignIn(
-      email: 'buyer.demo.2606@cubicbird.com',
-      displayName: 'Demo 雙角色',
-      bio: 'Workshop demo 刊登及購買服務帳戶',
+      email: 'host.demo.2606@cubicbird.com',
+      displayName: 'Felix 律師',
+      bio: 'Directory seller demo',
+    );
+  }
+
+  Future<void> _enterInviteSeller() async {
+    await _demoSignIn(
+      email: 'invite.demo.2606@cubicbird.com',
+      displayName: 'Sarah 建築師',
+      bio: 'Invite Connect seller demo',
+    );
+  }
+
+  Future<void> _enterSelfServeSeller() async {
+    await _demoSignIn(
+      email: 'selfserve.demo.2606@cubicbird.com',
+      displayName: 'Marcus 工程師',
+      bio: 'Self-serve Connect seller demo',
     );
   }
 
@@ -78,6 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     try {
       final authRepo = ref.read(authRepositoryProvider);
+      await authRepo.signOut();
       await authRepo.signInWithPassword(email, 'DemoPass2606!');
       final user = authRepo.currentUser;
       if (user == null) throw Exception('Demo 登入未能取得用戶');
@@ -165,19 +182,41 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  Column(
                     children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _enterDemoBuyer,
-                          child: const Text('Demo 買家'),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _loading ? null : _enterDemoBuyer,
+                          icon: const Icon(Icons.shopping_bag_outlined),
+                          label: const Text('Demo 買家'),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _enterDemoHost,
-                          child: const Text('Demo 雙角色'),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _loading ? null : _enterDirectorySeller,
+                          icon: const Icon(Icons.list_alt),
+                          label: const Text('Stage 1 Seller · Directory'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _loading ? null : _enterInviteSeller,
+                          icon: const Icon(Icons.group_add_outlined),
+                          label: const Text('Stage 2 Seller · Invite Connect'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _loading ? null : _enterSelfServeSeller,
+                          icon: const Icon(Icons.rocket_launch_outlined),
+                          label: const Text('Stage 3 Seller · Self-serve'),
                         ),
                       ),
                     ],
@@ -194,13 +233,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 32),
-                  Text(
-                    '示範帳戶：host1@cubicbird.test',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: Colors.grey[500]),
-                  ),
+                  const SizedBox(height: 20),
                 ],
               ),
             ),

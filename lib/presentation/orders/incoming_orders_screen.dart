@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/providers.dart';
 import '../../data/models/order.dart';
+import '../../data/models/seller_program.dart';
 import '../../widgets/order_status_badge.dart';
 
 /// Shows incoming orders for the current host (same as "My Sales" tab in MyOrdersScreen).
@@ -48,12 +49,25 @@ class _IncomingOrdersScreenState extends ConsumerState<IncomingOrdersScreen> {
       );
     }
 
-    final pending = _orders.where((o) => o.status == OrderStatus.paid).toList();
+    final pending = _orders
+        .where(
+          (o) =>
+              o.status == OrderStatus.created || o.status == OrderStatus.paid,
+        )
+        .toList();
     final inProgress = _orders
         .where((o) => o.status == OrderStatus.inProgress)
         .toList();
     final delivered = _orders
         .where((o) => o.status == OrderStatus.delivered)
+        .toList();
+    final history = _orders
+        .where(
+          (o) =>
+              o.status == OrderStatus.completed ||
+              o.status == OrderStatus.cancelled ||
+              o.status == OrderStatus.disputed,
+        )
         .toList();
 
     return Scaffold(
@@ -79,7 +93,7 @@ class _IncomingOrdersScreenState extends ConsumerState<IncomingOrdersScreen> {
                 padding: const EdgeInsets.all(12),
                 children: [
                   if (pending.isNotEmpty) ...[
-                    _SectionHeader(title: '待接單 (${pending.length})'),
+                    _SectionHeader(title: '待處理 (${pending.length})'),
                     ...pending.map((o) => _OrderCard(order: o)),
                   ],
                   if (inProgress.isNotEmpty) ...[
@@ -89,6 +103,10 @@ class _IncomingOrdersScreenState extends ConsumerState<IncomingOrdersScreen> {
                   if (delivered.isNotEmpty) ...[
                     _SectionHeader(title: '待驗收 (${delivered.length})'),
                     ...delivered.map((o) => _OrderCard(order: o)),
+                  ],
+                  if (history.isNotEmpty) ...[
+                    _SectionHeader(title: '歷史訂單 (${history.length})'),
+                    ...history.map((o) => _OrderCard(order: o)),
                   ],
                 ],
               ),
@@ -153,7 +171,15 @@ class _OrderCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  OrderStatusBadge(status: order.status),
+                  OrderStatusBadge(
+                    status: order.status,
+                    labelOverride:
+                        order.status == OrderStatus.created &&
+                            order.settlementStrategySnapshot ==
+                                SettlementStrategy.externalSeller
+                        ? '待聯絡買家'
+                        : null,
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     order.priceDisplay,

@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'seller_program.dart';
 
 class Profile extends Equatable {
   final String id;
@@ -13,6 +14,10 @@ class Profile extends Equatable {
   final String stripeOnboardingStatus;
   final bool stripeChargesEnabled;
   final bool stripePayoutsEnabled;
+  final SellerProgram sellerProgram;
+  final SettlementStrategy settlementStrategy;
+  final int applicationFeeBps;
+  final String? externalPaymentUrl;
   final DateTime createdAt;
 
   const Profile({
@@ -28,6 +33,10 @@ class Profile extends Equatable {
     this.stripeOnboardingStatus = 'not_started',
     this.stripeChargesEnabled = false,
     this.stripePayoutsEnabled = false,
+    this.sellerProgram = SellerProgram.directory,
+    this.settlementStrategy = SettlementStrategy.externalSeller,
+    this.applicationFeeBps = 0,
+    this.externalPaymentUrl,
     required this.createdAt,
   });
 
@@ -49,6 +58,14 @@ class Profile extends Equatable {
           json['stripe_onboarding_status'] as String? ?? 'not_started',
       stripeChargesEnabled: json['stripe_charges_enabled'] as bool? ?? false,
       stripePayoutsEnabled: json['stripe_payouts_enabled'] as bool? ?? false,
+      sellerProgram: SellerProgramValue.parse(
+        json['seller_program'] as String?,
+      ),
+      settlementStrategy: SettlementStrategyValue.parse(
+        json['settlement_strategy'] as String?,
+      ),
+      applicationFeeBps: json['application_fee_bps'] as int? ?? 0,
+      externalPaymentUrl: json['external_payment_url'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -67,6 +84,10 @@ class Profile extends Equatable {
       'stripe_onboarding_status': stripeOnboardingStatus,
       'stripe_charges_enabled': stripeChargesEnabled,
       'stripe_payouts_enabled': stripePayoutsEnabled,
+      'seller_program': sellerProgram.dbValue,
+      'settlement_strategy': settlementStrategy.dbValue,
+      'application_fee_bps': applicationFeeBps,
+      'external_payment_url': externalPaymentUrl,
       'created_at': createdAt.toIso8601String(),
     };
   }
@@ -84,6 +105,10 @@ class Profile extends Equatable {
     String? stripeOnboardingStatus,
     bool? stripeChargesEnabled,
     bool? stripePayoutsEnabled,
+    SellerProgram? sellerProgram,
+    SettlementStrategy? settlementStrategy,
+    int? applicationFeeBps,
+    String? externalPaymentUrl,
     DateTime? createdAt,
   }) {
     return Profile(
@@ -100,6 +125,10 @@ class Profile extends Equatable {
           stripeOnboardingStatus ?? this.stripeOnboardingStatus,
       stripeChargesEnabled: stripeChargesEnabled ?? this.stripeChargesEnabled,
       stripePayoutsEnabled: stripePayoutsEnabled ?? this.stripePayoutsEnabled,
+      sellerProgram: sellerProgram ?? this.sellerProgram,
+      settlementStrategy: settlementStrategy ?? this.settlementStrategy,
+      applicationFeeBps: applicationFeeBps ?? this.applicationFeeBps,
+      externalPaymentUrl: externalPaymentUrl ?? this.externalPaymentUrl,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -118,6 +147,10 @@ class Profile extends Equatable {
     stripeOnboardingStatus,
     stripeChargesEnabled,
     stripePayoutsEnabled,
+    sellerProgram,
+    settlementStrategy,
+    applicationFeeBps,
+    externalPaymentUrl,
     createdAt,
   ];
 }

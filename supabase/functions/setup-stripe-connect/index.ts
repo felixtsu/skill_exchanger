@@ -5,12 +5,14 @@ import { appendAccountControllerParams, stripeRequest } from "../_shared/stripe.
 type ProfileRow = {
   id: string;
   display_name: string;
+  seller_program: string;
+  settlement_strategy: string;
   stripe_account_id: string | null;
   stripe_charges_enabled: boolean;
   stripe_payouts_enabled: boolean;
 };
 
-Deno.serve(async (req) => {
+async function handleRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -46,7 +48,15 @@ Deno.serve(async (req) => {
   const serviceClient = createClient(supabaseUrl, serviceRoleKey);
   const { data: profile, error: profileError } = await serviceClient
     .from("profiles")
-    .select("id, display_name, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled")
+    .select(`
+      id,
+      display_name,
+      seller_program,
+      settlement_strategy,
+      stripe_account_id,
+      stripe_charges_enabled,
+      stripe_payouts_enabled
+    `)
     .eq("id", userData.user.id)
     .single();
 
@@ -55,11 +65,21 @@ Deno.serve(async (req) => {
   }
 
   const seller = profile as ProfileRow;
+  if (seller.seller_program === "directory") {
+    return jsonResponse({
+      error: "Directory seller does not use Stripe Connect",
+      code: "directory_seller",
+    }, 409);
+  }
+
   let accountId = seller.stripe_account_id;
   let chargesEnabled = seller.stripe_charges_enabled;
   let payoutsEnabled = seller.stripe_payouts_enabled;
 
   if (!accountId) {
+    // Reaching this branch already means the platform approved the profile as
+    // invite_connect or self_serve_connect. Stripe account creation happens
+    // only when that approved seller explicitly starts hosted onboarding.
     const params = new URLSearchParams();
     params.set("country", connectCountry);
     if (userData.user.email) {
@@ -126,5 +146,20 @@ Deno.serve(async (req) => {
     url: accountLink.url,
     charges_enabled: chargesEnabled,
     payouts_enabled: payoutsEnabled,
+    seller_program: seller.seller_program,
+    settlement_strategy: seller.settlement_strategy,
   });
+}
+
+Deno.serve(async (req) => {
+  try {
+    return await handleRequest(req);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("setup-stripe-connect failed", detail);
+    return jsonResponse({
+      error: "Stripe Connect setup failed",
+      detail,
+    }, 500);
+  }
 });

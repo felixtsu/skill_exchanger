@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/providers.dart';
+import '../../data/models/seller_program.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -70,6 +71,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _signOut() async {
     await ref.read(authRepositoryProvider).signOut();
+    await ref.read(authNotifierProvider.notifier).refresh();
     if (mounted) context.go('/login');
   }
 
@@ -196,6 +198,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           title: const Text('身份'),
                           subtitle: Text(profile.isHost ? '服務方' : '買家'),
                         ),
+                        if (profile.isHost) ...[
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: const Icon(Icons.route_outlined),
+                            title: const Text('Seller 模式'),
+                            subtitle: Text(
+                              '${profile.sellerProgram.label} · '
+                              '${profile.settlementStrategy.label}',
+                            ),
+                          ),
+                        ],
                         if (profile.isLayerA) ...[
                           const Divider(height: 1),
                           ListTile(
@@ -219,27 +232,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 Card(
                   child: Column(
                     children: [
-                      ListTile(
-                        leading: const Icon(Icons.inventory_2_outlined),
-                        title: const Text('已刊登服務'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.go('/my-listings'),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(
-                          Icons.account_balance_wallet_outlined,
+                      if (profile.isHost) ...[
+                        ListTile(
+                          leading: const Icon(Icons.inventory_2_outlined),
+                          title: const Text('已刊登服務'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => context.go('/my-listings'),
                         ),
-                        title: const Text('我的收益'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.go('/payouts'),
-                      ),
-                      const Divider(height: 1),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.account_balance_wallet_outlined,
+                          ),
+                          title: const Text('收款與收益'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => context.go('/payouts'),
+                        ),
+                        const Divider(height: 1),
+                      ],
                       ListTile(
                         leading: const Icon(Icons.shopping_cart_outlined),
-                        title: const Text('訂單管理'),
+                        title: Text(profile.isHost ? '接單管理' : '我的訂單'),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.go('/orders'),
+                        onTap: () => context.go(
+                          profile.isHost ? '/incoming-orders' : '/orders',
+                        ),
                       ),
                     ],
                   ),

@@ -58,22 +58,27 @@ flowchart LR
 - Search is partly client-side. Fine for 30 demo listings; for real use, move keyword and price filters into Postgres queries or full-text search.
 - Reviews are public and immutable, which is simple and teachable. Real products usually need moderation and abuse handling.
 
-## Stripe / Funds Flow Decision
+## Seller Programs And Funds Flow
 
-For this workshop version, use platform-first collection:
+The buyer experience is shared. The seller profile chooses a server-owned business program, while every order stores an immutable settlement snapshot:
 
-- Buyer pays the platform Checkout.
-- The order records a platform fee and seller share.
-- Seller earnings become withdrawable after completion.
-- Seller KYC/onboarding can be deferred until the first withdrawal.
+| Seller program | Default settlement | Seller experience |
+|----------------|--------------------|-------------------|
+| Directory | External seller payment | Listing fee model; no Connect balance in the platform |
+| Invite Connect | Destination charge | Admin-approved seller completes hosted onboarding |
+| Self-serve Connect | Destination charge | Seller starts hosted onboarding and the app follows capabilities |
 
-For production, choose based on product semantics:
+The existing platform-first withdrawal path remains available as the independent `platform_transfer` strategy. It is an advanced teaching example, not the mandatory next step after self-serve onboarding.
 
-- Lower-friction marketplace path: platform Checkout first, then seller withdrawals via Stripe Connect after completion. This is closer to the current `orders -> payouts` model and keeps seller KYC out of the cold-start path.
-- Direct split path: Stripe Connect destination charges. The platform creates payment on behalf of the buyer, sends funds to the connected host account, and collects an application fee.
-- If the platform must hold funds until delivery acceptance: use separate charges and transfers plus an internal ledger. This increases compliance and reconciliation complexity, but matches escrow-like product semantics.
+Server invariants:
 
-Important workshop framing: deferring seller KYC until withdrawal makes the business easier to start, but it does not remove the platform's responsibility for balances, refunds, disputes, reconciliation, and compliance review.
+- Flutter never sends or selects settlement strategy during Checkout.
+- Postgres copies seller program, settlement strategy, fee basis points, seller, and price into the order.
+- `create-checkout-session` routes from the order snapshot.
+- Only `platform_transfer` completion generates a row in `payouts`.
+- `request-payout` rejects every other settlement strategy.
+
+Directory payment can share the app's order shell, but a real external seller payment does not give the platform the same receipt and webhook guarantees. The workshop sandbox can simulate success; production must integrate a seller-owned payment callback or keep payment confirmation manual.
 
 ## Production Upgrade Path
 

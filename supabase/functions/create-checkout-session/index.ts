@@ -5,11 +5,63 @@ import { signDemoCheckoutToken } from "../_shared/demo_checkout_token.ts";
 type OrderRow = {
   id: string;
   guest_id: string;
+  host_id: string;
   status: string;
   price_cents: number;
+  platform_fee_cents: number;
   listing_id: string;
+  seller_program_snapshot: string;
+  settlement_strategy_snapshot: string;
   listings: null | { title: string; currency: string | null };
+  profiles: null | {
+    display_name: string;
+    stripe_account_id: string | null;
+    stripe_payouts_enabled: boolean;
+    external_payment_url: string | null;
+  };
 };
+
+async function demoCheckoutResponse({
+  order,
+  title,
+  supabaseUrl,
+  siteUrl,
+  serviceRoleKey,
+}: {
+  order: OrderRow;
+  title: string;
+  supabaseUrl: string;
+  siteUrl: string;
+  serviceRoleKey: string | undefined;
+}) {
+  if (!serviceRoleKey) {
+    return jsonResponse({ error: "缺少 demo checkout 簽署 secret" }, 500);
+  }
+
+  const expiresAt = Math.floor(Date.now() / 1000) + 15 * 60;
+  const token = await signDemoCheckoutToken(
+    { order_id: order.id, exp: expiresAt },
+    serviceRoleKey,
+  );
+  const demoUrl = new URL(`${siteUrl}/demo-checkout.html`);
+  demoUrl.searchParams.set("order_id", order.id);
+  demoUrl.searchParams.set("title", title);
+  demoUrl.searchParams.set("amount", String(order.price_cents));
+  demoUrl.searchParams.set("currency", order.listings?.currency ?? "HKD");
+  demoUrl.searchParams.set("token", token);
+  demoUrl.searchParams.set("settlement_strategy", order.settlement_strategy_snapshot);
+  demoUrl.searchParams.set("seller", order.profiles?.display_name ?? "Seller");
+  demoUrl.searchParams.set(
+    "function_url",
+    `${supabaseUrl}/functions/v1/stripe-demo-checkout`,
+  );
+
+  return jsonResponse({
+    id: `cs_demo_${order.id}`,
+    url: demoUrl.toString(),
+    mode: `demo_${order.settlement_strategy_snapshot}`,
+  });
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -51,7 +103,24 @@ Deno.serve(async (req) => {
 
   const { data, error } = await supabase
     .from("orders")
-    .select("id, guest_id, status, price_cents, listing_id, listings:listing_id(title, currency)")
+    .select(`
+      id,
+      guest_id,
+      host_id,
+      status,
+      price_cents,
+      platform_fee_cents,
+      listing_id,
+      seller_program_snapshot,
+      settlement_strategy_snapshot,
+      listings:listing_id(title, currency),
+      profiles:host_id(
+        display_name,
+        stripe_account_id,
+        stripe_payouts_enabled,
+        external_payment_url
+      )
+    `)
     .eq("id", order_id)
     .single();
 
@@ -70,27 +139,28 @@ Deno.serve(async (req) => {
 
   const title = order.listings?.title ?? `訂單 ${order.id.slice(0, 8)}`;
 
-  if (!stripeSecretKey) {
-    if (!serviceRoleKey) {
-      return jsonResponse({ error: "缺少 demo checkout 簽署 secret" }, 500);
+  if (order.settlement_strategy_snapshot === "external_seller") {
+    const externalPaymentUrl = order.profiles?.external_payment_url;
+    if (externalPaymentUrl) {
+      return jsonResponse({
+        id: `external_${order.id}`,
+        url: externalPaymentUrl,
+        mode: "external_seller",
+      });
     }
-
-    const expiresAt = Math.floor(Date.now() / 1000) + 15 * 60;
-    const token = await signDemoCheckoutToken(
-      { order_id: order.id, exp: expiresAt },
-      serviceRoleKey,
-    );
-    const demoUrl = new URL(`${supabaseUrl}/functions/v1/stripe-demo-checkout`);
-    demoUrl.searchParams.set("order_id", order.id);
-    demoUrl.searchParams.set("title", title);
-    demoUrl.searchParams.set("amount", String(order.price_cents));
-    demoUrl.searchParams.set("currency", order.listings?.currency ?? "HKD");
-    demoUrl.searchParams.set("token", token);
-
     return jsonResponse({
-      id: `cs_demo_${order.id}`,
-      url: demoUrl.toString(),
-      mode: "demo",
+      error: "此服務由服務方直接收款；服務方會聯絡你安排付款",
+      code: "external_payment_arranged_by_seller",
+    }, 409);
+  }
+
+  if (!stripeSecretKey) {
+    return demoCheckoutResponse({
+      order,
+      title,
+      supabaseUrl,
+      siteUrl,
+      serviceRoleKey,
     });
   }
 
@@ -100,12 +170,29 @@ Deno.serve(async (req) => {
   params.set("cancel_url", `${siteUrl}/#/orders/${order.id}?stripe=cancelled`);
   params.set("client_reference_id", order.id);
   params.set("metadata[order_id]", order.id);
+  params.set("metadata[seller_program]", order.seller_program_snapshot);
+  params.set("metadata[settlement_strategy]", order.settlement_strategy_snapshot);
   params.set("line_items[0][quantity]", "1");
   params.set("line_items[0][price_data][currency]", (order.listings?.currency ?? "hkd").toLowerCase());
   params.set("line_items[0][price_data][unit_amount]", String(order.price_cents));
   params.set("line_items[0][price_data][product_data][name]", title);
   if (userData.user.email) {
     params.set("customer_email", userData.user.email);
+  }
+
+  if (order.settlement_strategy_snapshot === "destination_charge") {
+    const stripeAccountId = order.profiles?.stripe_account_id;
+    if (!stripeAccountId || !order.profiles?.stripe_payouts_enabled) {
+      return jsonResponse({
+        error: "此服務方尚未完成 Stripe Connect onboarding",
+        code: "seller_connect_not_ready",
+      }, 409);
+    }
+    params.set("payment_intent_data[transfer_data][destination]", stripeAccountId);
+    params.set(
+      "payment_intent_data[application_fee_amount]",
+      String(order.platform_fee_cents),
+    );
   }
 
   const stripeRes = await fetch("https://api.stripe.com/v1/checkout/sessions", {
@@ -125,5 +212,6 @@ Deno.serve(async (req) => {
   return jsonResponse({
     id: session.id,
     url: session.url,
+    mode: order.settlement_strategy_snapshot,
   });
 });

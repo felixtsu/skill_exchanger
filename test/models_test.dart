@@ -2,10 +2,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pro_marketplace/data/models/profile.dart';
 import 'package:pro_marketplace/data/models/listing.dart';
 import 'package:pro_marketplace/data/models/order.dart';
+import 'package:pro_marketplace/data/models/order_message.dart';
 import 'package:pro_marketplace/data/models/review.dart';
 import 'package:pro_marketplace/data/models/payout.dart';
+import 'package:pro_marketplace/data/models/seller_program.dart';
 
 void main() {
+  group('Order message model', () {
+    test('parses private order message with sender profile', () {
+      final message = OrderMessage.fromJson({
+        'id': 'message-1',
+        'order_id': 'order-1',
+        'sender_id': 'buyer-1',
+        'body': '請用 WhatsApp 聯絡我',
+        'created_at': '2026-06-21T00:00:00Z',
+        'profiles_sender': {'display_name': 'Demo 買家'},
+      });
+
+      expect(message.orderId, 'order-1');
+      expect(message.senderDisplayName, 'Demo 買家');
+      expect(message.body, '請用 WhatsApp 聯絡我');
+    });
+  });
+
   group('Profile Model', () {
     test('fromJson parses correctly', () {
       final json = {
@@ -31,6 +50,8 @@ void main() {
       expect(profile.licenseAuthority, 'Hong Kong Bar Association');
       expect(profile.isVerified, true);
       expect(profile.isLayerA, true);
+      expect(profile.sellerProgram, SellerProgram.directory);
+      expect(profile.settlementStrategy, SettlementStrategy.externalSeller);
     });
 
     test('isLayerA returns false when no license_no', () {
@@ -63,6 +84,49 @@ void main() {
       expect(roundTrip.displayName, profile.displayName);
       expect(roundTrip.bio, profile.bio);
       expect(roundTrip.isHost, profile.isHost);
+    });
+  });
+
+  group('Seller program snapshots', () {
+    test('Profile parses seller program and fee policy', () {
+      final profile = Profile.fromJson({
+        'id': 'seller-1',
+        'display_name': 'Invite Seller',
+        'is_host': true,
+        'is_verified': false,
+        'seller_program': 'invite_connect',
+        'settlement_strategy': 'destination_charge',
+        'application_fee_bps': 1250,
+        'created_at': '2024-01-01T00:00:00.000Z',
+      });
+
+      expect(profile.sellerProgram, SellerProgram.inviteConnect);
+      expect(profile.settlementStrategy, SettlementStrategy.destinationCharge);
+      expect(profile.applicationFeeBps, 1250);
+    });
+
+    test('Order keeps immutable seller settlement snapshot', () {
+      final order = Order.fromJson({
+        'id': 'o-stage-3',
+        'listing_id': 'listing-1',
+        'guest_id': 'buyer-1',
+        'host_id': 'seller-1',
+        'price_cents': 10000,
+        'platform_fee_cents': 1000,
+        'host_payout_cents': 9000,
+        'seller_program_snapshot': 'self_serve_connect',
+        'settlement_strategy_snapshot': 'destination_charge',
+        'application_fee_bps_snapshot': 1000,
+        'status': 'created',
+        'created_at': '2024-01-01T00:00:00.000Z',
+      });
+
+      expect(order.sellerProgramSnapshot, SellerProgram.selfServeConnect);
+      expect(
+        order.settlementStrategySnapshot,
+        SettlementStrategy.destinationCharge,
+      );
+      expect(order.applicationFeeBpsSnapshot, 1000);
     });
   });
 
@@ -270,7 +334,7 @@ void main() {
       expect(payout.amountCents, 270000);
       expect(payout.status, PayoutStatus.released);
       expect(payout.amountDisplay, 'HK\$2700');
-      expect(payout.statusLabel, '已提现');
+      expect(payout.statusLabel, '已轉出');
     });
 
     test('pending status label is correct', () {
@@ -286,7 +350,7 @@ void main() {
       });
 
       expect(payout.status, PayoutStatus.pending);
-      expect(payout.statusLabel, '可提现');
+      expect(payout.statusLabel, '可提現');
     });
   });
 
@@ -308,8 +372,11 @@ void main() {
 
       // Verify all non-terminal states have transitions
       for (final entry in validTransitions.entries) {
-        expect(entry.value, isNotEmpty,
-            reason: '${entry.key} should have valid transitions');
+        expect(
+          entry.value,
+          isNotEmpty,
+          reason: '${entry.key} should have valid transitions',
+        );
       }
 
       // Terminal states
@@ -341,8 +408,8 @@ void main() {
       final platformFee = (priceCents * 0.10).round();
       final hostPayout = (priceCents * 0.90).round();
 
-      expect(platformFee, 10000);  // HK$100
-      expect(hostPayout, 90000);   // HK$900
+      expect(platformFee, 10000); // HK$100
+      expect(hostPayout, 90000); // HK$900
       expect(platformFee + hostPayout, priceCents);
     });
 

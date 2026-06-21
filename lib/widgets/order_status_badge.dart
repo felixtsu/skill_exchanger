@@ -4,8 +4,14 @@ import '../data/models/order.dart';
 class OrderStatusBadge extends StatelessWidget {
   final OrderStatus status;
   final bool large;
+  final String? labelOverride;
 
-  const OrderStatusBadge({super.key, required this.status, this.large = false});
+  const OrderStatusBadge({
+    super.key,
+    required this.status,
+    this.large = false,
+    this.labelOverride,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +27,7 @@ class OrderStatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        label,
+        labelOverride ?? label,
         style: TextStyle(
           color: color,
           fontSize: large ? 14 : 12,
