@@ -112,6 +112,7 @@ Stripe-related functions:
 - `create-checkout-session`: routes the same buyer action using the order's server-owned settlement snapshot.
 - `stripe-webhook`: marks orders paid and syncs Connect account state.
 - `setup-stripe-connect`: approved invite sellers and self-serve sellers create or refresh Stripe hosted onboarding; the `seller_program` assignment remains admin-owned.
+- `create-connect-dashboard-link`: creates an on-demand, single-use Express Dashboard login link for the authenticated connected seller.
 - `request-payout`: only `platform_transfer` sellers can transfer completed-order earnings to a connected account.
 
 ## Run

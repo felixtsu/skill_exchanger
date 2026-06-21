@@ -132,6 +132,28 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
     }
   }
 
+  Future<void> _openStripeDashboard() async {
+    setState(() => _actionLoading = true);
+    try {
+      final url = await ref
+          .read(payoutRepositoryProvider)
+          .createStripeDashboardLink();
+      final launched = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) throw Exception('未能開啟 Stripe Dashboard');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Stripe Dashboard：$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(authNotifierProvider);
@@ -151,6 +173,7 @@ class _PayoutsScreenState extends ConsumerState<PayoutsScreen> {
                       profile: profile,
                       actionLoading: _actionLoading,
                       onSetupConnect: _setupStripeConnect,
+                      onOpenDashboard: _openStripeDashboard,
                     ),
                   ),
                   if (profile.settlementStrategy ==
@@ -201,11 +224,13 @@ class _SellerProgramCard extends StatelessWidget {
   final Profile profile;
   final bool actionLoading;
   final VoidCallback onSetupConnect;
+  final VoidCallback onOpenDashboard;
 
   const _SellerProgramCard({
     required this.profile,
     required this.actionLoading,
     required this.onSetupConnect,
+    required this.onOpenDashboard,
   });
 
   @override
@@ -284,14 +309,26 @@ class _SellerProgramCard extends StatelessWidget {
           ],
           if (canManageConnect) ...[
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: actionLoading ? null : onSetupConnect,
-              icon: const Icon(Icons.account_balance),
-              label: Text(
-                profile.stripePayoutsEnabled
-                    ? '更新 Stripe 設定'
-                    : '開始 Stripe onboarding',
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: actionLoading ? null : onSetupConnect,
+                  icon: const Icon(Icons.account_balance),
+                  label: Text(
+                    profile.stripePayoutsEnabled
+                        ? '更新 Stripe 設定'
+                        : '開始 Stripe onboarding',
+                  ),
+                ),
+                if (profile.stripeAccountId != null)
+                  OutlinedButton.icon(
+                    onPressed: actionLoading ? null : onOpenDashboard,
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('開啟 Stripe Dashboard'),
+                  ),
+              ],
             ),
           ],
         ],

@@ -166,6 +166,28 @@ class PayoutRepository {
     }
   }
 
+  /// Create a short-lived, account-specific Stripe Express Dashboard link.
+  Future<String> createStripeDashboardLink() async {
+    try {
+      final res = await _client.functions.invoke(
+        'create-connect-dashboard-link',
+      );
+      final data = res.data;
+      if (data is Map && data['url'] is String) {
+        return data['url'] as String;
+      }
+      throw Exception('Stripe 未有回傳 Dashboard 連結');
+    } on FunctionException catch (error) {
+      final details = error.details;
+      final serverError = details is Map
+          ? '${details['error'] ?? ''} ${details['detail'] ?? ''}'.trim()
+          : details.toString();
+      throw Exception(
+        serverError.isEmpty ? '未能開啟 Stripe Dashboard' : serverError,
+      );
+    }
+  }
+
   /// Transfer all available completed-order earnings to the seller.
   Future<WithdrawalResult> requestWithdrawal() async {
     final res = await _client.functions.invoke('request-payout');
